@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: payguard
+      POSTGRES_PASSWORD: payguard
+      POSTGRES_DB: payguard
+    ports:
+      - "5432:5432"
+    volumes:
+      - payguard_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payguard -d payguard"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.17.2
+    command: mlflow server --host 0.0.0.0 --port 5000 --backend-store-uri sqlite:///mlflow.db --default-artifact-root /mlruns
+    ports:
+      - "5000:5000"
+    volumes:
+      - payguard_mlruns:/mlruns
+
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      PAYGUARD_ENV: docker
+      PAYGUARD_DATABASE_URL: postgresql+psycopg://payguard:payguard@postgres:5432/payguard
+      PAYGUARD_ARTIFACTS_DIR: /app/artifacts
+      PAYGUARD_REPORTS_DIR: /app/reports
+      PAYGUARD_MLFLOW_TRACKING_URI: http://mlflow:5000
+      PAYGUARD_ACTIVE_MODEL_NAME: xgb_tabular_velocity_graph
+      PAYGUARD_ACTIVE_MODEL_VERSION: latest
+    volumes:
+      - ./artifacts:/app/artifacts
+      - ./reports:/app/reports
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+
+volumes:
+  payguard_pgdata:
+  payguard_mlruns:
